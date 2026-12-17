@@ -19,15 +19,42 @@
 
 ## 一键安装（推荐：单文件，最省事）
 
-只需把一个文件传到路由器：
+> 下面所有 `192.168.1.1` 都要换成**你路由器后台的地址**（浏览器登录后台用的那个 IP，
+> 例如 `192.168.76.1`）。`scp` / `ssh` 这两条是在**电脑上**执行，不是进路由器后执行。
 
+完整三步：**从 GitHub 下载 → 上传到路由器 /tmp → 执行安装**。
+
+**第 1 步：电脑上从 GitHub 下载安装脚本**
+```sh
+curl -L -o install-standalone.sh https://raw.githubusercontent.com/xmj1018/zwrt-home-theme/master/install-standalone.sh
+```
+
+**第 2 步：上传到路由器的 /tmp 目录**（就是把脚本送到 `root@路由器:/tmp/` 下）
 ```sh
 scp install-standalone.sh root@192.168.1.1:/tmp/install-zwrt-home.sh
-ssh root@192.168.1.1
-sh /tmp/install-zwrt-home.sh            # 装好，入口在 网络 → 网络总览
-sh /tmp/install-zwrt-home.sh --set-home # 顺便设为默认首页
-sh /tmp/install-zwrt-home.sh --theme    # 顺便切换 zwrt 主题壳（想完整还原 AV5 外观）
 ```
+
+**第 3 步：登录路由器并执行安装**
+```sh
+ssh root@192.168.1.1
+sh /tmp/install-zwrt-home.sh --set-home   # --set-home 设为默认首页，登录即见
+```
+
+安装参数（可单独加，也可组合）：
+```sh
+sh /tmp/install-zwrt-home.sh              # 只装，入口在 菜单 →「网络总览」
+sh /tmp/install-zwrt-home.sh --set-home   # 顺便设为默认首页
+sh /tmp/install-zwrt-home.sh --theme      # 顺便切换 zwrt 主题壳（想完整还原 AV5 外观）
+```
+
+**省事替代（路由器能上网时）**：不用 scp，直接在路由器里下载并执行一条龙：
+```sh
+ssh root@192.168.1.1
+wget -O /tmp/install-zwrt-home.sh https://raw.githubusercontent.com/xmj1018/zwrt-home-theme/master/install-standalone.sh && sh /tmp/install-zwrt-home.sh --set-home
+```
+
+**Windows 图形化**：直接双击仓库里的 `install-windows.bat`，按提示输入路由器 IP 即可
+（它会依次完成下载 → scp 上传 → 执行）。
 
 脚本会 **自动识别 apk / opkg**、自动定位 LuCI 目录、幂等覆盖（可重复执行），
 装完自动重启 rpcd。
