@@ -131,10 +131,14 @@ function thermal() {
 	let out = cmd_text('ponctl status', '/tmp/.zwrt_pon.out');
 	if (out) {
 		let m = match(out, /temperature_celsius\s*[:=]\s*(-?[0-9]+\.?[0-9]*)/);
-		if (m) {
-			r.soc_c = +m[1];
-			r.optical_c = +m[1]; // 该平台 PON 芯片即主控, 光模块温度同源
-		}
+		if (m) r.optical_c = +m[1];
+		// 优先用 PON debugfs 的 BOSA 原始值: raw / 256 = 摄氏度
+		let bosa = cmd_text('grep bosa_temp_raw /sys/kernel/debug/zx279132-xpon/status 2>/dev/null', '/tmp/.zwrt_bosa.out');
+		let bm = bosa ? match(bosa, /bosa_temp_raw:\s*([0-9]+)/) : null;
+		if (bm) r.optical_c = +bm[1] / 256;
+		// 该平台没有独立 SoC 温度传感器, 不再拿光模块温度冒充主控温度
+		let zone = read_num('/sys/class/thermal/thermal_zone0/temp', 0);
+		if (zone > 0) r.soc_c = zone / 1000;
 	}
 	// WiFi 温度: mt7915 通过 hwmon 暴露, 单位毫摄氏度
 	let w5 = cmd_text('cat /sys/class/ieee80211/phy1/hwmon*/temp1_input 2>/dev/null', '/tmp/.zwrt_tw5.out');
