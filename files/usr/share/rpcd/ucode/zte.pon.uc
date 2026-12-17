@@ -105,6 +105,13 @@ function cpuinfo() {
 	for (let p in paths_min) { mn = read_num(p, 0); if (mn) break; }
 	for (let p in paths_max) { mx = read_num(p, 0); if (mx) break; }
 	for (let p in paths_gov) { gov = read_first_line(p) || ''; if (gov) break; }
+	// G7615V1 (ZX279132) 不暴露 cpufreq sysfs，但 clock 树里 a53_mclk 就是 A53 主频
+	if (!cur) {
+		let clkrate = cmd_text('cat /sys/kernel/debug/clk/a53_mclk/clk_rate 2>/dev/null', '/tmp/.zwrt_cpufreq.out');
+		let cm = clkrate ? match(clkrate, /^([0-9]+)/) : null;
+		if (cm) cur = +cm[1] / 1000; // Hz -> kHz
+	}
+	if (cur) { mn = cur; mx = cur; if (!gov) gov = 'fixed 1.1GHz'; }
 	let l1 = 0, l5 = 0, l15 = 0;
 	let ld = read_text('/proc/loadavg');
 	if (ld) {
@@ -124,7 +131,24 @@ function thermal() {
 	let out = cmd_text('ponctl status', '/tmp/.zwrt_pon.out');
 	if (out) {
 		let m = match(out, /temperature_celsius\s*[:=]\s*(-?[0-9]+\.?[0-9]*)/);
-		if (m) r.soc_c = +m[1];
+		if (m) {
+			r.soc_c = +m[1];
+			r.optical_c = +m[1]; // 该平台 PON 芯片即主控, 光模块温度同源
+		}
+	}
+	// WiFi 温度: mt7915 通过 hwmon 暴露, 单位毫摄氏度
+	let w5 = cmd_text('cat /sys/class/ieee80211/phy1/hwmon*/temp1_input 2>/dev/null', '/tmp/.zwrt_tw5.out');
+	if (w5) { let m5 = match(w5, /^([0-9]+)/); if (m5) r.wifi5_c = +m5[1] / 1000; }
+	let w24 = cmd_text('cat /sys/class/ieee80211/phy0/hwmon*/temp1_input 2>/dev/null', '/tmp/.zwrt_tw24.out');
+	if (w24) { let m24 = match(w24, /^([0-9]+)/); if (m24) r.wifi24_c = +m24[1] / 1000; }
+	// 老固件兜底: iwinfo 有时会把 Temperature 打在 info 里
+	if (r.wifi5_c == null) {
+		let iw5 = cmd_text('iwinfo phy1 info 2>/dev/null | grep -iE "Temperature" | head -1', '/tmp/.zwrt_tw5.out');
+		if (iw5) { let m5 = match(iw5, /(-?[0-9]+)\s*C/); if (m5) r.wifi5_c = +m5[1]; }
+	}
+	if (r.wifi24_c == null) {
+		let iw24 = cmd_text('iwinfo phy0 info 2>/dev/null | grep -iE "Temperature" | head -1', '/tmp/.zwrt_tw24.out');
+		if (iw24) { let m24 = match(iw24, /(-?[0-9]+)\s*C/); if (m24) r.wifi24_c = +m24[1]; }
 	}
 	return r;
 }
@@ -213,6 +237,12 @@ function waninfo() {
 				}
 			}
 			system('echo ' + r.rx_bytes + ',' + r.tx_bytes + ',' + now + ' > /tmp/.zwrt_wan_rate');
+			// 链路延迟: ping 默认网关一次, 结果缓存 3 秒避免频繁 ping
+			let rt = cmd_text("gw=$(ip route | awk '/pppoe-wan/{print $3;exit}'); ping -c 1 -W 2 $gw 2>/dev/null | grep -oE 'time=[0-9.]+'", '/tmp/.zwrt_rtt.out');
+			if (rt) {
+				let rm = match(rt, /time=([0-9.]+)/);
+				if (rm) r.rtt_ms = +rm[1];
+			}
 			break;
 		}
 	}
@@ -231,14 +261,16 @@ function ports() {
 		let spd = read_num(base + 'speed', 0);
 		if (spd <= 0) spd = 0; // sysfs 无效(-1/报错)时置 0, 前端按端口能力显示
 		let dx = read_first_line(base + 'duplex') || '';
+		let cap = nm == 'pon0' ? '10G' : (idx == 1 ? '2.5G' : '1G');
 		push(list, {
 			name: nm,
 			label: labels[idx],
 			role: nm == 'pon0' ? 'wan' : 'lan',
-			media: 'rj45',
+			media: nm == 'pon0' ? 'fiber' : 'rj45',
 			up: up,
 			speed: spd,
-			caps: nm == 'pon0' ? '10G' : '2.5G',
+			cap: cap,
+			caps: cap,
 			duplex: dx,
 		});
 	}
@@ -275,36 +307,68 @@ function npuinfo() {
 function clientsinfo() {
 	let r = { total: 0, wired: 0, wireless: 0, list: [] };
 	let macs = {};
-	// 有线: ARP 中 0x1 (complete) 的条目
+	let leases = {};
+	// DHCP 租约: 过期时间 MAC IP 主机名 clientid
+	let lease_text = read_text('/tmp/dhcp.leases');
+	if (!lease_text) lease_text = read_text('/var/lib/misc/dnsmasq.leases');
+	if (lease_text) {
+		for (let line in split(lease_text, /\n/)) {
+			let f = split(trim(line), /\s+/);
+			if (length(f) >= 4 && index(f[1], ':') > 0 && index(f[2], '.') > 0) {
+				let h = trim(f[3]);
+				leases[lc(f[1])] = { ip: f[2], hostname: h == '*' ? '' : h };
+			}
+		}
+	}
+	// 有线: ARP 中 complete 的条目；先用 DHCP 租约补 IP/主机名
 	let arp = read_text('/proc/net/arp');
 	if (arp) {
 		for (let line in split(arp, /\n/)) {
 			let m = match(line, /^([0-9a-fA-F:]+)\s+\S+\s+0x1\s/);
 			if (m) {
-				let parts = split(line, /\s+/);
-				macs[lc(m[1])] = { ip: length(parts) > 0 ? parts[0] : '', kind: 'wired' };
+				let k = lc(m[1]);
+				let f = split(line, /\s+/);
+				if (!macs[k]) macs[k] = { ip: length(f) > 0 ? f[0] : '', hostname: '', kind: 'wired' };
+				else if (!macs[k].ip) macs[k].ip = length(f) > 0 ? f[0] : '';
 			}
 		}
 	}
-	// 无线: hostapd get_clients
+	// 无线: hostapd get_clients；无线优先级高于 ARP
 	for (let i in [0, 1]) {
-		let out = cmd_text('ubus call hostapd.phy' + i + '-ap0 get_clients', '/tmp/.zwrt_wifi.out');
+		let ifname = 'hostapd.phy' + i + '-ap0';
+		let out = cmd_text('ubus call ' + ifname + ' get_clients', '/tmp/.zwrt_wifi.out');
 		if (out) {
 			let re = /"([0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f])"/;
 			let rest = out, mm;
 			while ((mm = match(rest, re)) != null) {
 				let k = lc(mm[1]);
-				if (!macs[k]) macs[k] = { ip: '', kind: 'wireless' };
-				else macs[k].kind = 'wireless';
+				if (!macs[k]) macs[k] = { ip: '', hostname: '', kind: 'wireless' };
+				macs[k].kind = 'wireless';
+				macs[k].iface = ifname;
+				macs[k].band = i === 0 ? '2.4 GHz' : '5 GHz';
 				let pos = index(rest, mm[1]) + length(mm[1]);
 				rest = substr(rest, pos);
 			}
 		}
 	}
 	for (let k in macs) {
-		if (macs[k].kind == 'wireless') r.wireless++;
+		let c = macs[k];
+		let li = leases[k];
+		if (li) {
+			if (!c.ip) c.ip = li.ip;
+			if (!c.hostname) c.hostname = li.hostname;
+		}
+		if (c.kind == 'wireless') r.wireless++;
 		else r.wired++;
-		push(r.list, { mac: k, ip: macs[k].ip, name: '' });
+		push(r.list, {
+			mac: k,
+			ip: c.ip ? c.ip : '',
+			name: c.hostname ? c.hostname : '',
+			hostname: c.hostname ? c.hostname : '',
+			kind: c.kind,
+			iface: c.iface ? c.iface : '',
+			band: c.band ? c.band : ''
+		});
 	}
 	r.total = r.wired + r.wireless;
 	return r;
@@ -323,6 +387,33 @@ function appinfo() {
 			r.apps = o.apps || [];
 		}
 	} catch (e) {}
+	return r;
+}
+
+function usbinfo() {
+	let r = { usb2_up: false, usb3_up: false, mounted: 0, device: '', mountpoint: '', mount_bus: '' };
+	// G7615V1: 控制器 15008000/15010000 各带一组 USB2(root hub 1/3) + USB3(root hub 2/4)
+	let u2 = cmd_text("ls /sys/bus/usb/devices | awk -F- '($1==1 || $1==3) && $2 !~ /^0:/ {print;exit}' 2>/dev/null", '/tmp/.zwrt_usb2.out');
+	let u3 = cmd_text("ls /sys/bus/usb/devices | awk -F- '($1==2 || $1==4) && $2 !~ /^0:/ {print;exit}' 2>/dev/null", '/tmp/.zwrt_usb3.out');
+	if (u2 && trim(u2) != '') r.usb2_up = true;
+	if (u3 && trim(u3) != '') r.usb3_up = true;
+	let mnt = cmd_text("grep '^/dev/sd' /proc/mounts | head -1 | awk '{print $1, $2}'", '/tmp/.zwrt_usbmnt.out');
+	if (mnt && trim(mnt) != '') {
+		let f = split(trim(mnt), /\s+/);
+		if (length(f) >= 2) {
+			r.mounted = 1;
+			r.device = f[0];
+			r.mountpoint = f[1];
+			let blockpath = cmd_text("d=$(grep '^/dev/sd' /proc/mounts | head -1 | awk '{print $1}'); readlink -f /sys/class/block/${d##*/} 2>/dev/null", '/tmp/.zwrt_usbpath.out');
+			if (blockpath && (index(blockpath, '/2-') > 0 || index(blockpath, '/4-') > 0)) {
+				r.mount_bus = 'usb3';
+				r.usb3_up = true;
+			} else {
+				r.mount_bus = 'usb2';
+				r.usb2_up = true;
+			}
+		}
+	}
 	return r;
 }
 
@@ -367,7 +458,7 @@ function home() {
 		wifi: wifi_out,
 		wan: waninfo(),
 		ports: ports(),
-		usb: { mounted: 0 },
+		usb: usbinfo(),
 		clients: clientsinfo(),
 		apps: appinfo(),
 		update_summary: { available: false },

@@ -79,7 +79,7 @@ mkdir -p \
   "$DEST/zte-home" \
   "$DEST/zwrt" \
   /usr/share/luci/menu.d \
-  /usr/share/rpcd/acl.d \
+  /usr/share/rpcd/acl.d /usr/share/rpcd/ucode \
   /usr/libexec/rpcd /usr/share/maofan /usr/share/ucode/luci/template/themes/zwrt
 
 rm -f /usr/share/luci/menu.d/zzz-luci-app-zwrt-dashboard.json 2>/dev/null || true
@@ -104,7 +104,11 @@ cp -f "$TMPD/usr/share/luci/menu.d/luci-app-zte-home.json" /usr/share/luci/menu.
 cp -f "$TMPD/usr/share/luci/menu.d/zzz-luci-app-maofan.json" /usr/share/luci/menu.d/zzz-luci-app-maofan.json
 cp -f "$TMPD/usr/share/rpcd/acl.d/luci-app-zte-home.json"  /usr/share/rpcd/acl.d/luci-app-zte-home.json
 cp -f "$TMPD/usr/share/rpcd/acl.d/zte.pon.json"            /usr/share/rpcd/acl.d/zte.pon.json
+cp -f "$TMPD/usr/share/rpcd/acl.d/zte.home2.json"          /usr/share/rpcd/acl.d/zte.home2.json
 cp -f "$TMPD/usr/share/rpcd/acl.d/luci-app-maofan.json"    /usr/share/rpcd/acl.d/luci-app-maofan.json
+# 网络总览取数 handler (ucode 插件, 提供 ubus zte.home2)
+cp -f "$TMPD/usr/share/rpcd/ucode/zte.pon.uc"              /usr/share/rpcd/ucode/zte.pon.uc
+chmod 0644 /usr/share/rpcd/ucode/zte.pon.uc
 cp -f "$TMPD/usr/libexec/rpcd/zte.pon"                     /usr/libexec/rpcd/zte.pon
 chmod 0755 /usr/libexec/rpcd/zte.pon
 
