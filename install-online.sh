@@ -42,6 +42,8 @@ usr/share/luci/menu.d/luci-app-zte-home.json
 usr/share/luci/menu.d/zzz-luci-app-maofan.json
 usr/share/rpcd/acl.d/luci-app-zte-home.json
 usr/share/rpcd/acl.d/zte.pon.json
+usr/share/rpcd/acl.d/zte.home2.json
+usr/share/rpcd/ucode/zte.pon.uc
 usr/share/rpcd/acl.d/luci-app-maofan.json
 www/luci-static/resources/view/zte-home/index.js
 www/luci-static/resources/preload/zte_ota_notify.js
@@ -106,7 +108,7 @@ mkdir -p \
   "$DEST/resources/preload" \
   "$DEST/resources/zte-app-icons" \
   "$DEST/zte-home" "$DEST/zwrt" \
-  /usr/share/luci/menu.d /usr/share/rpcd/acl.d /usr/libexec/rpcd /usr/share/maofan
+  /usr/share/luci/menu.d /usr/share/rpcd/acl.d /usr/share/rpcd/ucode /usr/libexec/rpcd /usr/share/maofan
 
 cp -f "$TMPD/www/luci-static/resources/view/zte-home/index.js"   "$DEST/resources/view/zte-home/index.js"
 cp -f "$TMPD/www/luci-static/resources/preload/zte_ota_notify.js" "$DEST/resources/preload/zte_ota_notify.js"
@@ -120,7 +122,11 @@ cp -f "$TMPD/usr/share/luci/menu.d/luci-app-zte-home.json"       /usr/share/luci
 cp -f "$TMPD/usr/share/luci/menu.d/zzz-luci-app-maofan.json"     /usr/share/luci/menu.d/zzz-luci-app-maofan.json
 cp -f "$TMPD/usr/share/rpcd/acl.d/luci-app-zte-home.json"        /usr/share/rpcd/acl.d/luci-app-zte-home.json
 cp -f "$TMPD/usr/share/rpcd/acl.d/zte.pon.json"                  /usr/share/rpcd/acl.d/zte.pon.json
+cp -f "$TMPD/usr/share/rpcd/acl.d/zte.home2.json"                 /usr/share/rpcd/acl.d/zte.home2.json
 cp -f "$TMPD/usr/share/rpcd/acl.d/luci-app-maofan.json"          /usr/share/rpcd/acl.d/luci-app-maofan.json
+# 网络总览取数 handler (ucode 插件, 提供 ubus zte.home2)
+cp -f "$TMPD/usr/share/rpcd/ucode/zte.pon.uc"                    /usr/share/rpcd/ucode/zte.pon.uc
+chmod 0644 /usr/share/rpcd/ucode/zte.pon.uc
 
 log "安装 ucode 模板(侧栏品牌/页脚/登录页) ..."
 mkdir -p "$TPL"

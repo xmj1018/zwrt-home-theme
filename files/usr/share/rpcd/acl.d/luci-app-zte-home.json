@@ -3,7 +3,7 @@
 		"description": "只读访问网络总览",
 		"read": {
 			"ubus": {
-				"zte.pon": [
+				"zte.home2": [
 					"home"
 				]
 			}

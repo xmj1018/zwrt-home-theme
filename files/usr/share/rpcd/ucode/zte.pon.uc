@@ -1,0 +1,333 @@
+#!/usr/bin/env ucode
+// ZWRT 首页数据适配层 (ucode 版)
+// 提供 ubus 对象 zte.home 的 home 方法，字段对齐 luci-app-zte-home 首页。
+// 纯 /proc /sys + 标准 ubus + system(), 不依赖任何私有库，适配 CMCC/OpenWrt 精简底座。
+'use strict';
+
+import { readfile, lsdir } from 'fs';
+import { connect } from 'ubus';
+
+// 执行命令并把 stdout 作为字符串返回
+// 该 ucode 版本的 popen() 返回 resource 无法直接读取，改用 system() 落地再 readfile
+function cmd_text(command, outfile) {
+	let f = outfile || '/tmp/.zwrt_cmd.out';
+	system(command + ' > ' + f + ' 2>/dev/null');
+	let d = readfile(f);
+	if (d == null) return null;
+	return trim(replace(d, /\x00/g, ''));
+}
+
+function read_text(path) {
+	let d = readfile(path);
+	if (d == null) return null;
+	return trim(replace(d, /\x00/g, ''));
+}
+
+function read_first_line(path) {
+	let d = read_text(path);
+	if (d == null) return null;
+	let p = split(d, /\n/);
+	return p.length ? trim(p[0]) : null;
+}
+
+function read_num(path, def) {
+	let s = read_first_line(path);
+	if (s == null || s == '') return def;
+	let n = +s;
+	return isNaN(n) ? def : n;
+}
+
+function uptime_sec() {
+	let d = read_text('/proc/uptime');
+	if (!d) return 0;
+	let p = split(d, /\s+/);
+	return p.length ? +p[0] : 0;
+}
+
+function meminfo() {
+	let r = { total_kb: 0, avail_kb: 0, free_kb: 0, buffers_kb: 0, cached_kb: 0, used_kb: 0, used_pct: 0 };
+	let d = read_text('/proc/meminfo');
+	if (!d) return r;
+	for (let line in split(d, /\n/)) {
+		let kv = split(line, /:/, 2);
+		if (length(kv) < 2) continue;
+		let key = trim(kv[0]);
+		let parts = split(trim(kv[1]), /\s+/);
+		let val = +trim(parts[0]) || 0;
+		if (key == 'MemTotal') r.total_kb = val;
+		else if (key == 'MemAvailable') r.avail_kb = val;
+		else if (key == 'MemFree') r.free_kb = val;
+		else if (key == 'Buffers') r.buffers_kb = val;
+		else if (key == 'Cached') r.cached_kb = val;
+	}
+	r.used_kb = max(0, r.total_kb - r.avail_kb);
+	if (r.total_kb > 0) r.used_pct = int(r.used_kb * 100 / r.total_kb);
+	return r;
+}
+
+// 两次采样 /proc/stat 计算总体 CPU 占用率
+function read_cpu_pct() {
+	let stat = read_text('/proc/stat');
+	if (!stat) return 0;
+	let stat_lines = split(stat, /\n/);
+	let line = stat_lines.length ? stat_lines[0] : '';
+	let f = split(line, /\s+/);
+	if (f.length < 5) return 0;
+	let total = 0;
+	for (let i = 1; i < f.length && i <= 8; i++) total += +f[i] || 0;
+	let idle = (+f[4] || 0) + (+f[5] || 0);
+	let prev = read_text('/tmp/.zwrt_cpu_stat');
+	let now = total + ',' + idle;
+	if (prev) {
+		let pv = split(prev, /,/);
+		let ptotal = +pv[0] || 0, pidle = +pv[1] || 0;
+		let dt = total - ptotal, di = idle - pidle;
+		if (dt > 0) {
+			let pct = (dt - di) * 100 / dt;
+			if (pct < 0) pct = 0;
+			if (pct > 100) pct = 100;
+			system('echo ' + now + ' > /tmp/.zwrt_cpu_stat');
+			return pct;
+		}
+	}
+	system('echo ' + now + ' > /tmp/.zwrt_cpu_stat');
+	return 0;
+}
+
+function cpuinfo() {
+	let cur = 0, mn = 0, mx = 0, gov = '';
+	let paths_cur = ['/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq', '/sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq'];
+	let paths_min = ['/sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq', '/sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq'];
+	let paths_max = ['/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq', '/sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq'];
+	let paths_gov = ['/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor', '/sys/devices/system/cpu/cpufreq/policy0/scaling_governor'];
+	for (let p in paths_cur) { cur = read_num(p, 0); if (cur) break; }
+	for (let p in paths_min) { mn = read_num(p, 0); if (mn) break; }
+	for (let p in paths_max) { mx = read_num(p, 0); if (mx) break; }
+	for (let p in paths_gov) { gov = read_first_line(p) || ''; if (gov) break; }
+	let l1 = 0, l5 = 0, l15 = 0;
+	let ld = read_text('/proc/loadavg');
+	if (ld) {
+		let m = match(ld, /^(-?[0-9]+\.[0-9]+)\s+(-?[0-9]+\.[0-9]+)\s+(-?[0-9]+\.[0-9]+)/);
+		if (m) { l1 = +m[1]; l5 = +m[2]; l15 = +m[3]; }
+	}
+	let pct = read_cpu_pct();
+	return {
+		cpu0_khz: cur, cpu1_khz: cur, min_khz: mn, max_khz: mx, governor: gov,
+		cpu0_pct: pct, cpu1_pct: pct, total_pct: pct, sirq_pct: 0, irq_pct: 0,
+		usr_pct: 0, sys_pct: 0, load1: l1, load5: l5, load15: l15
+	};
+}
+
+function thermal() {
+	let r = {};
+	let out = cmd_text('ponctl status', '/tmp/.zwrt_pon.out');
+	if (out) {
+		let m = match(out, /temperature_celsius\s*[:=]\s*(-?[0-9]+\.?[0-9]*)/);
+		if (m) r.soc_c = +m[1];
+	}
+	return r;
+}
+
+function poninfo() {
+	let r = { present: 0, mode: '', state: '', state_num: 0, olt_vendor: '', vendor: '',
+		onu_id: '', eqd: 0, service_ready: 0, rx_dbm: null, tx_dbm: null, bias_ma: null };
+	let out = cmd_text('ponctl status', '/tmp/.zwrt_pon.out');
+	if (out && length(out) > 0) {
+		let md = match(out, /active_mode\s*[:=]\s*(\S+)/);
+		if (md) r.mode = md[1];
+		let st = match(out, /onu_state\s*[:=]\s*(O[0-9])/);
+		if (st) {
+			r.state = st[1];
+			r.state_num = +replace(st[1], /O/, '');
+			if (r.state_num >= 5) r.service_ready = 1;
+			r.present = 1;
+		}
+		let rx = match(out, /rx_power_dbm\s*[:=]\s*(-?[0-9]+\.?[0-9]*)/);
+		if (rx) r.rx_dbm = +rx[1];
+		let tx = match(out, /tx_power_dbm\s*[:=]\s*(-?[0-9]+\.?[0-9]*)/);
+		if (tx) r.tx_dbm = +tx[1];
+		let bias = match(out, /tx_bias_ma\s*[:=]\s*([0-9]+\.?[0-9]*)/);
+		if (bias) r.bias_ma = +bias[1];
+		let oid = match(out, /onu_id\s*[:=]\s*([0-9]+)/);
+		if (oid) r.onu_id = oid[1];
+		if (match(out, /service_ready\s*[:=]\s*1/)) r.service_ready = 1;
+	}
+	if (readfile('/sys/class/net/pon0/carrier') != null || readfile('/sys/class/net/pon/carrier') != null)
+		r.present = 1;
+	return r;
+}
+
+function wifiinfo() {
+	// 不依赖嵌套 ubus: 直接判断 AP 网口 + 从 uci 读 band/htmode
+	let r = { woe_enabled: false, mode: '', stas: 0, ap5_up: 0, ap24_up: 0, band24: '', band5: '' };
+	// 2.4G: phy0-ap0 / wlan0; 5G: phy1-ap0 / wlan1
+	if (readfile('/sys/class/net/phy0-ap0/address') != null || readfile('/sys/class/net/wlan0/address') != null)
+		r.ap24_up = 1;
+	if (readfile('/sys/class/net/phy1-ap0/address') != null || readfile('/sys/class/net/wlan1/address') != null)
+		r.ap5_up = 1;
+	// htmode: 从 uci 配置逐行读 (ucode 的 [^] 否定字符类不可靠, 用 split)
+	let cfg = read_text('/etc/config/wireless');
+	if (cfg) {
+		let cur_band = '';
+		for (let line in split(cfg, /\n/)) {
+			let f = split(trim(line), /\s+/);
+			if (length(f) >= 3 && f[0] == 'option') {
+				let v = replace(f[2], /'/g, '');
+				if (f[1] == 'band') cur_band = v;
+				else if (f[1] == 'htmode') {
+					if (cur_band == '2g') r.band24 = v;
+					else if (cur_band == '5g' || cur_band == '6g') r.band5 = v;
+					cur_band = '';
+				}
+			}
+		}
+	}
+	return r;
+}
+
+function waninfo() {
+	let r = { ifname: '', up: 0, rx_bytes: 0, tx_bytes: 0 };
+	for (let name in ['pppoe-wan', 'pon0.926', 'wan', 'eth0']) {
+		let base = '/sys/class/net/' + name + '/';
+		if (readfile(base + 'carrier') != null) {
+			r.ifname = name;
+			r.up = read_num(base + 'carrier', 0) == 1 ? 1 : 0;
+			r.rx_bytes = read_num(base + 'statistics/rx_bytes', 0);
+			r.tx_bytes = read_num(base + 'statistics/tx_bytes', 0);
+			break;
+		}
+	}
+	return r;
+}
+
+function ports() {
+	let list = [];
+	let names = ['pon0', 'lan1', 'lan2', 'lan3', 'lan4'];
+	let labels = ['WAN', 'LAN1', 'LAN2', 'LAN3', 'LAN4'];
+	for (let idx = 0; idx < length(names); idx++) {
+		let nm = names[idx];
+		let base = '/sys/class/net/' + nm + '/';
+		let carrier = readfile(base + 'carrier');
+		let up = (carrier != null && trim(carrier) == '1') ? true : false;
+		let spd = read_num(base + 'speed', 0);
+		if (spd <= 0) spd = 0; // sysfs 无效(-1/报错)时置 0, 前端按端口能力显示
+		let dx = read_first_line(base + 'duplex') || '';
+		push(list, {
+			name: nm,
+			label: labels[idx],
+			role: nm == 'pon0' ? 'wan' : 'lan',
+			media: 'rj45',
+			up: up,
+			speed: spd,
+			caps: nm == 'pon0' ? '10G' : '2.5G',
+			duplex: dx,
+		});
+	}
+	return list;
+}
+
+function npuinfo() {
+	let r = { offload_enabled: true, hw_offload_enabled: true, fullcone: 1, hw_flow_pct: null,
+		conntrack_total: null, zx279201_ready: false, hw_flows: true, mcast_offload: true };
+	let ct = cmd_text('cat /proc/sys/net/netfilter/nf_conntrack_count', '/tmp/.zwrt_ct.out');
+	if (ct && trim(ct) != '') r.conntrack_total = +trim(ct);
+	if (readfile('/sys/kernel/debug/zx279132-np/offload') != null) r.zx279201_ready = true;
+	return r;
+}
+
+function clientsinfo() {
+	let r = { total: 0, wired: 0, wireless: 0, list: [] };
+	let macs = {};
+	// 有线: ARP 中 0x1 (complete) 的条目
+	let arp = read_text('/proc/net/arp');
+	if (arp) {
+		for (let line in split(arp, /\n/)) {
+			let m = match(line, /^([0-9a-fA-F:]+)\s+\S+\s+0x1\s/);
+			if (m) {
+				let parts = split(line, /\s+/);
+				macs[lc(m[1])] = { ip: parts.length ? parts[0] : '', kind: 'wired' };
+			}
+		}
+	}
+	// 无线: hostapd get_clients
+	for (let i in [0, 1]) {
+		let out = cmd_text('ubus call hostapd.phy' + i + '-ap0 get_clients', '/tmp/.zwrt_wifi.out');
+		if (out) {
+			let re = /"([0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f])"/;
+			let rest = out, mm;
+			while ((mm = match(rest, re)) != null) {
+				let k = lc(mm[1]);
+				if (!macs[k]) macs[k] = { ip: '', kind: 'wireless' };
+				else macs[k].kind = 'wireless';
+				let pos = index(rest, mm[1]) + length(mm[1]);
+				rest = substr(rest, pos);
+			}
+		}
+	}
+	for (let k in macs) {
+		if (macs[k].kind == 'wireless') r.wireless++;
+		else r.wired++;
+		push(r.list, { mac: k, ip: macs[k].ip, name: '' });
+	}
+	r.total = r.wired + r.wireless;
+	return r;
+}
+
+function appinfo() {
+	let r = { available: false, total_apps: 0, clients: 0, apps: [] };
+	let d = read_text('/tmp/.zwrt_apps.out');
+	if (!d) return r;
+	try {
+		let o = json_parse(d);
+		if (o && o.available) {
+			r.available = true;
+			r.total_apps = o.total_apps || 0;
+			r.clients = +o.clients || 0;
+			r.apps = o.apps || [];
+		}
+	} catch (e) {}
+	return r;
+}
+
+function home() {
+	let up = uptime_sec();
+	let model = read_first_line('/proc/device-tree/model') || '';
+	let wifi_data = wifiinfo();
+	// 用基本类型重建, 避免 ucode 对象引用在大对象序列化时丢失
+	let wifi_out = {
+		woe_enabled: !!wifi_data.woe_enabled, mode: '' + (wifi_data.mode || ''),
+		stas: +wifi_data.stas || 0, ap5_up: +wifi_data.ap5_up || 0, ap24_up: +wifi_data.ap24_up || 0,
+		band24: '' + (wifi_data.band24 || ''), band5: '' + (wifi_data.band5 || '')
+	};
+	return {
+		ok: true,
+		ts_ms: int(up * 1000),
+		device: {
+			compatible: read_first_line('/proc/device-tree/compatible') || '',
+			model: model,
+			os: 'ZWRT / OpenWrt',
+			kernel: read_first_line('/proc/sys/kernel/osrelease') || '',
+			uptime_sec: up,
+		},
+		cpu: cpuinfo(),
+		memory: meminfo(),
+		thermal: thermal(),
+		pon: poninfo(),
+		npu: npuinfo(),
+		wifi: wifi_out,
+		wan: waninfo(),
+		ports: ports(),
+		usb: { mounted: 0 },
+		clients: clientsinfo(),
+		apps: appinfo(),
+		update_summary: { available: false },
+	};
+}
+
+const methods = {
+	home: {
+		call: function() { return home(); }
+	}
+};
+
+return { 'zte.home2': methods };

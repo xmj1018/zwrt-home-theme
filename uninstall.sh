@@ -42,6 +42,8 @@ rm -f "$DEST/resources/menu-zwrt.js"
 rm -f /usr/share/luci/menu.d/luci-app-zte-home.json
 rm -f /usr/share/rpcd/acl.d/luci-app-zte-home.json
 rm -f /usr/share/rpcd/acl.d/zte.pon.json
+rm -f /usr/share/rpcd/acl.d/zte.home2.json
+rm -f /usr/share/rpcd/ucode/zte.pon.uc
 rm -f /usr/libexec/rpcd/zte.pon
 
 log "删除 zwrt ucode 模板(侧栏品牌/页脚/登录页) ..."

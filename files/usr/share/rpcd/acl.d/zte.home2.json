@@ -1,0 +1,8 @@
+{
+  "zte-home-telemetry": {
+    "description": "ZWRT homepage telemetry (OpenWrt adapter)",
+    "read": {
+      "ubus": { "zte.home2": [ "home" ] }
+    }
+  }
+}
