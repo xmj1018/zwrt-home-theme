@@ -1,14 +1,22 @@
-SSH 登录路由器后（root），粘贴下面这一条命令回车即可：
-逐个下载主题文件到 /tmp 再安装，不依赖 base64/openssl/tar 解码，老固件也能装。
-注意：一定要带 --theme，它把默认主题切成 zwrt 并注册主题，左上角 Z logo + ZWRT 靠它显示。
+SSH 登录路由器后（root），粘贴命令回车即可。所有命令都是"下载脚本到 /tmp → chmod 777 → 执行"，不用在电脑上下载、不用 scp 上传。
 
-【推荐：逐文件下载版】
+==================== 一键安装 ====================
+登录即进 AV5 原版 maofan 主页，左上角 Z logo + ZWRT。
+注意：一定要带 --theme，它把默认主题切成 zwrt，左上角 Z logo + ZWRT 靠它显示。
+
 wget -qO /tmp/z.sh https://raw.githubusercontent.com/xmj1018/zwrt-home-theme/master/install-online.sh && chmod 777 /tmp/z.sh && /tmp/z.sh --set-home --theme
 
 GitHub 下载不动时用 CDN（末尾多了 --cdn）：
 wget -qO /tmp/z.sh https://cdn.jsdelivr.net/gh/xmj1018/zwrt-home-theme@master/install-online.sh && chmod 777 /tmp/z.sh && /tmp/z.sh --set-home --theme --cdn
 
-【离线备用：单文件自包含版（内含 base64/openssl/awk 三级解码兜底）】
-wget -qO /tmp/z.sh https://raw.githubusercontent.com/xmj1018/zwrt-home-theme/master/install-standalone.sh && chmod 777 /tmp/z.sh && /tmp/z.sh --set-home --theme
+装完打开后台：默认进 maofan 主页；侧栏另有"网络总览"。没变化就清缓存(Ctrl+F5) / 退出重登。
 
-装完打开后台，左上角应是 Z logo + ZWRT；没变化就清缓存(Ctrl+F5) / 退出重登。
+==================== 一键卸载 ====================
+删除本主题/主页所有文件、停掉采集服务、恢复默认 bootstrap 主题。
+
+wget -qO /tmp/u.sh https://raw.githubusercontent.com/xmj1018/zwrt-home-theme/master/uninstall-online.sh && chmod 777 /tmp/u.sh && /tmp/u.sh
+
+CDN 备用：
+wget -qO /tmp/u.sh https://cdn.jsdelivr.net/gh/xmj1018/zwrt-home-theme@master/uninstall-online.sh && chmod 777 /tmp/u.sh && /tmp/u.sh
+
+卸载后退出重登 / 清浏览器缓存(Ctrl+F5)即恢复原样。

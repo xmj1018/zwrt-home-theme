@@ -10,12 +10,15 @@
 
 | 部件 | 作用 | 关键文件 |
 |---|---|---|
-| luci-app-zte-home | 首页 view + OTA 通知 + 图标 | `index.js` `home.css` `apps.json` `sprite.webp` `zte_ota_notify.js` |
-| ferro-home-rpcd | 数据后端（ubus `zte.pon.home`） | `/usr/libexec/rpcd/zte.pon` + ACL |
-| luci-theme-zwrt | 主题壳 CSS + logo + 菜单 | `cascade.css` `logo.svg` `menu-zwrt.js` |
+| **maofan 主页**（默认首页） | AV5 原版主页，全光链路/终端/流量/壁纸等卡片 | `view/maofan/overview.js` + `maofan/dashboard.js|css` + `/usr/share/maofan/*.uc` + `collector` |
+| luci-app-zte-home | 网络总览 view + OTA 通知 + 图标 | `index.js` `home.css` `apps.json` `sprite.webp` `zte_ota_notify.js` |
+| luci-theme-zwrt | 主题壳 CSS + logo + 菜单 + ucode 模板 | `cascade.css` `logo.svg` `menu-zwrt.js` + `header.ut` |
 
-首页数据全部从 `/proc`、`/sys`、标准 ubus（`system`/`network.wireless`）实时读取，
-不依赖任何私有库，**换机型也能显示**（不匹配的字段显示 `--` 或 0，不影响页面）。
+**登录进去默认就是 maofan 主页**（`admin/dashboard`，和 AV5 一模一样）；侧栏另有「网络总览」
+（`admin/zwrt-home`）。左上角 **Z logo + ZWRT** 由 zwrt 主题的 ucode 模板渲染。
+
+maofan 主页数据由本机 `collector.uc` 定时采集 + `snapshot.uc` 实时汇总，从 `/proc`、`/sys`、
+标准 ubus 读取，不依赖私有库；不匹配的字段显示 `--`，不影响页面。
 
 ## 一键安装（推荐：一条命令，全搞定）
 
@@ -44,8 +47,8 @@ wget -qO /tmp/z.sh https://raw.githubusercontent.com/xmj1018/zwrt-home-theme/mas
 - 命令在**路由器里**执行（SSH 登录后粘贴），不需要在电脑上下载或用 scp 上传。
 - `--set-home` 设为默认首页，登录后台即见；`--theme` 切换 zwrt 主题壳（完整还原 AV5 外观），**建议都加上**。
 - 脚本自动定位 LuCI 目录、幂等覆盖（可重复执行），装完自动重启 rpcd 和 uhttpd。
-- 完整移植 AV5 两层：静态资源 + ucode 模板（侧栏 header/页脚/登录页），左上角才是 **Z logo + ZWRT**。
-- 装完打开后台，左上角应是 **Z logo + ZWRT**；没变化就退出重登 / 清浏览器缓存（Ctrl+F5）。
+- 完整移植 AV5：maofan 主页（后端+前端+采集服务）+ 网络总览 + zwrt 主题两层（静态资源 + ucode 模板）。
+- 装完登录后台：**默认进 maofan 主页**，左上角 **Z logo + ZWRT**；没变化就退出重登 / 清缓存（Ctrl+F5）。
 
 ## 从仓库clone安装（files/ 分文件版）
 
@@ -61,11 +64,22 @@ ssh root@192.168.1.1 'sh /tmp/zwrt-home/install.sh --set-home'
 **[BUILD-INTEGRATION.md](BUILD-INTEGRATION.md)**：源码根目录 `files/` overlay（推荐）、
 做成 ipk/apk 包、以及 CI 里的注入步骤，都写好了。
 
-## 卸载
+## 一键卸载（同样一条命令，不用上传文件）
+
+SSH 登录路由器（root），粘贴这一条——它会下载卸载脚本到 `/tmp`、赋权、执行，
+删除本主题/主页装的所有文件、停掉采集服务、恢复默认 bootstrap 主题：
 
 ```sh
-sh uninstall.sh        # 只删本主题文件，恢复原主题，不动其它配置
+wget -qO /tmp/u.sh https://raw.githubusercontent.com/xmj1018/zwrt-home-theme/master/uninstall-online.sh && chmod 777 /tmp/u.sh && /tmp/u.sh
 ```
+
+GitHub 下载不动时用 CDN：
+```sh
+wget -qO /tmp/u.sh https://cdn.jsdelivr.net/gh/xmj1018/zwrt-home-theme@master/uninstall-online.sh && chmod 777 /tmp/u.sh && /tmp/u.sh
+```
+
+卸载后**退出重登 / 清浏览器缓存（Ctrl+F5）**即恢复原样。若你改过 `/etc/config/maofan`
+的配置想保留，可先备份（卸载脚本会删除它）。分文件版见仓库里的 `uninstall.sh`。
 
 ## 兼容性说明
 
