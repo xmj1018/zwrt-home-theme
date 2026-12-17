@@ -1,0 +1,8 @@
+{
+  "zte-pon-home": {
+    "description": "FerroOS homepage telemetry (AV5 adapter)",
+    "read": {
+      "ubus": { "zte.pon": [ "home" ] }
+    }
+  }
+}

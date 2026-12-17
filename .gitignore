@@ -1,0 +1,5 @@
+# 打包/生成临时文件
+_files.tar.gz
+_b64.txt
+_*.py
+__pycache__/

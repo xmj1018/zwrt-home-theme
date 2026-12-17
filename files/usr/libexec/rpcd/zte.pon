@@ -1,0 +1,249 @@
+#!/usr/bin/lua
+-- ZWRT 首页数据适配层 (AV5)
+-- 提供 ubus 对象 zte.pon 的 home 方法，字段对齐 ZWRT luci-app-zte-home。
+-- 数据源全部来自 AV5 现有系统：/proc, /sys, ubus(system/network/wireless)。
+local sys = require "luci.sys"
+local util = require "luci.util"
+local fs = require "nixio.fs"
+
+local function readf(path, default)
+    local f = io.open(path, "r")
+    if not f then return default end
+    local s = f:read("*l"); f:close()
+    if s == nil then return default end
+    return s
+end
+local function numf(path, default)
+    local s = readf(path, nil)
+    if not s then return default end
+    local n = tonumber(s); return n or default
+end
+local function trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
+
+-- 读 /proc/uptime
+local function uptime_sec()
+    local f = io.open("/proc/uptime", "r")
+    if not f then return 0 end
+    local s = f:read("*l"); f:close()
+    local n = tonumber((s or ""):match("^(%d+)")) or 0
+    return n
+end
+
+-- 内存
+local function meminfo()
+    local r = { total_kb=0, avail_kb=0, free_kb=0, buffers_kb=0, cached_kb=0, used_kb=0, used_pct=0 }
+    local f = io.open("/proc/meminfo", "r"); if not f then return r end
+    for line in f:lines() do
+        local k, v = line:match("^(%a[%a%d_]*):%s*(%d+)")
+        if k and v then
+            local kb = tonumber(v) or 0
+            if k == "MemTotal" then r.total_kb = kb
+            elseif k == "MemAvailable" then r.avail_kb = kb
+            elseif k == "MemFree" then r.free_kb = kb
+            elseif k == "Buffers" then r.buffers_kb = kb
+            elseif k == "Cached" then r.cached_kb = kb end
+        end
+    end
+    f:close()
+    r.used_kb = math.max(0, r.total_kb - r.avail_kb)
+    if r.total_kb > 0 then r.used_pct = math.floor(r.used_kb * 100 / r.total_kb) end
+    return r
+end
+
+-- CPU 频率/负载
+local function cpuinfo()
+    local cur = numf("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq",
+             numf("/sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq", 0))
+    local mn = numf("/sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq",
+            numf("/sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq", 0))
+    local mx = numf("/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq",
+            numf("/sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq", 0))
+    local gov = trim(readf("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor",
+                  readf("/sys/devices/system/cpu/cpufreq/policy0/scaling_governor", "")))
+    local l1, l5, l15 = "0.00", "0.00", "0.00"
+    local f = io.open("/proc/loadavg", "r")
+    if f then
+        local s = f:read("*l"); f:close()
+        if s then l1, l5, l15 = s:match("^(%d+%.%d+)%s+(%d+%.%d+)%s+(%d+%.%d+)") end
+    end
+    return { cpu0_khz=cur, cpu1_khz=cur, min_khz=mn, max_khz=mx, governor=gov,
+             cpu0_pct=0, cpu1_pct=0, total_pct=0, sirq_pct=0, irq_pct=0,
+             usr_pct=0, sys_pct=0, load1=l1 or "0.00", load5=l5 or "0.00", load15=l15 or "0.00" }
+end
+
+-- 温度
+local function thermal()
+    local mdeg = numf("/sys/class/thermal/thermal_zone0/temp", nil)
+    local r = {}
+    if mdeg and mdeg > -100000 and mdeg < 200000 then r.soc_c = mdeg / 1000.0 end
+    return r
+end
+
+-- PON 状态：优先用 zte-ponctl / zte-pon-debug (AV5 自带)
+local function poninfo()
+    local r = { present=0, mode="", state="", state_num=0, olt_vendor="", vendor="",
+                onu_id="", eqd=0, service_ready=0 }
+    -- 通过 zte-ponctl 抓状态(若存在)；字段名按实际输出尽力解析
+    local out = sys.exec("zte-ponctl status 2>/dev/null")
+    if out and out ~= "" then
+        local st = out:match("[Ss]tate%s*[:=]%s*(%S+)")
+        if st then r.state = st end
+        if out:match("O5") then r.state_num = 5; r.service_ready = 1 end
+        if out:match("O4") then r.state_num = 4 end
+        if out:match("O3") then r.state_num = 3 end
+        if out:match("O2") then r.state_num = 2 end
+        if out:match("O1") then r.state_num = 1 end
+        local rx = out:match("[Rr][Xx]%s*[Pp]ower%s*[:=]%s*(%-?%d+%.?%d*)")
+        if rx then r.rx_dbm = tonumber(rx) end
+        local tx = out:match("[Tt][Xx]%s*[Pp]ower%s*[:=]%s*(%-?%d+%.?%d*)")
+        if tx then r.tx_dbm = tonumber(tx) end
+        local bias = out:match("[Bb]ias%s*[:=]%s*(%d+%.?%d*)")
+        if bias then r.bias_ma = tonumber(bias) end
+    end
+    -- pon 网口存在即视为光模块在位
+    if fs.access("/sys/class/net/pon") then r.present = 1 end
+    return r
+end
+
+-- 物理网口
+local function ports()
+    local arr = {}
+    local caps = { pon="10G/2.5G", lan1="2.5G", lan2="1G", lan3="1G", lan4="1G", lan5="1G" }
+    for _, name in ipairs({"pon","lan1","lan2","lan3","lan4","lan5"}) do
+        local base = "/sys/class/net/" .. name .. "/"
+        if fs.access(base) then
+            local up = numf(base .. "carrier", 0) == 1 and 1 or 0
+            arr[#arr+1] = {
+                name = name, cap = caps[name] or "1G", up = up,
+                speed = up == 1 and numf(base .. "speed", 0) or 0,
+                duplex = trim(readf(base .. "duplex", "unknown")),
+                rx_bytes = numf(base .. "statistics/rx_bytes", 0),
+                tx_bytes = numf(base .. "statistics/tx_bytes", 0),
+            }
+        end
+    end
+    return arr
+end
+
+-- WAN 流量：取 pppoe-wan / wan
+local function waninfo()
+    local r = { ifname="", up=0, rx_bytes=0, tx_bytes=0 }
+    for _, name in ipairs({"pppoe-wan","wan"}) do
+        local base = "/sys/class/net/" .. name .. "/"
+        if fs.access(base) then
+            r.ifname = name
+            r.up = numf(base .. "carrier", 0) == 1 and 1 or 0
+            r.rx_bytes = numf(base .. "statistics/rx_bytes", 0)
+            r.tx_bytes = numf(base .. "statistics/tx_bytes", 0)
+            break
+        end
+    end
+    return r
+end
+
+-- 无线：从 wifi-iface 配置判断 2.4G/5G 是否启用
+local function wifiinfo()
+    local r = { woe_enabled=0, mode="", stas=0, ap5_up=0, ap24_up=0 }
+    local ok, radios = pcall(function()
+        return util.ubus("network.wireless", "status", {})
+    end)
+    if ok and type(radios) == "table" then
+        for _, detail in pairs(radios) do
+            local band = detail.band or (detail.config and detail.config.band) or ""
+            local ifs = detail.interfaces or {}
+            if #ifs > 0 then
+                if band == "2g" then r.ap24_up = 1
+                elseif band == "5g" or band == "6g" then r.ap5_up = 1 end
+            end
+        end
+    end
+    return r
+end
+
+-- 活动应用数据：
+-- ZWRT 由 NPU 硬件 DPI(zte-sqm-ctl) 定时写 /var/run/zte-home-stats.json，
+-- 快照契约: {available,total_apps,clients,apps:[{id,cat_id,name,bytes,hits,active_sec,dev_count,devs}]}。
+-- AV5 的 ZWRT 底座没有该 DPI 引擎 → 读不到就诚实降级(available=false,
+-- 前端显示"暂无活跃应用")，绝不伪造具体 App 流量。若设备上将来有任何
+-- DPI 来源写入同路径兼容快照，则按 ZWRT 契约原样透传给首页。
+local function appinfo()
+    local r = { available=false, total_apps=0, clients=0, apps={} }
+    local f = io.open("/var/run/zte-home-stats.json", "r")
+    if not f then return r end
+    local txt = f:read("*a"); f:close()
+    if not txt or #txt < 2 or #txt > 16384 then return r end
+    local okc, jsonc = pcall(require, "luci.jsonc")
+    if not okc then return r end
+    local okp, obj = pcall(jsonc.parse, txt)
+    if not okp or type(obj) ~= "table" or obj.available ~= true
+       or type(obj.apps) ~= "table" or #obj.apps == 0 then return r end
+    r.available = true
+    r.total_apps = tonumber(obj.total_apps) or #obj.apps
+    r.clients = tonumber(obj.clients) or 0
+    for _, a in ipairs(obj.apps) do
+        if type(a) == "table" then
+            r.apps[#r.apps+1] = {
+                id = tonumber(a.id) or 0,
+                cat_id = tonumber(a.cat_id) or 0,
+                name = tostring(a.name or "应用"),
+                bytes = tonumber(a.bytes) or 0,
+                hits = tonumber(a.hits) or 0,
+                active_sec = tonumber(a.active_sec) or 0,
+                dev_count = tonumber(a.dev_count) or 0,
+                devs = (type(a.devs) == "table") and a.devs or {},
+            }
+        end
+    end
+    return r
+end
+
+local function home()
+    local m = meminfo()
+    local c = cpuinfo()
+    local p = poninfo()
+    local f = io.open("/proc/uptime", "r")
+    local up = 0
+    if f then local s=f:read("*l"); f:close(); up = tonumber((s or ""):match("^(%d+)")) or 0 end
+
+    return {
+        ok = true,
+        ts_ms = math.floor(up * 1000),
+        device = {
+            compatible = trim(readf("/proc/device-tree/compatible", "")),
+            model = trim(readf("/proc/device-tree/model", "")),
+            os = "ZWRT / OpenWrt",
+            kernel = trim(readf("/proc/sys/kernel/osrelease", "")),
+            uptime_sec = up,
+        },
+        cpu = c,
+        memory = m,
+        thermal = thermal(),
+        pon = p,
+        npu = { offload_enabled=0, hw_offload_enabled=0, fullcone=0 },
+        wifi = wifiinfo(),
+        wan = waninfo(),
+        ports = ports(),
+        usb = { mounted=0 },
+        clients = { total=0, wired=0, wireless=0, list={} },
+        apps = appinfo(),
+        update_summary = { available=false },
+    }
+end
+
+local methods = {
+    home = { call = function() return home() end },
+}
+
+local package = "zte.pon"
+return {
+    call = function(_, method, args)
+        local m = methods[method]
+        if not m then return -32601, { message = "Method not found" } end
+        local ok, res = pcall(m.call, args)
+        if not ok then return -32000, { message = tostring(res) } end
+        return 0, res
+    end,
+    list = {
+        home = {},
+    },
+}

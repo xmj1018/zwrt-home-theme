@@ -1,0 +1,9 @@
+# 强制所有文本文件在仓库和检出时都用 LF，防止 Windows CRLF 破坏 shell/JS 脚本
+* text=auto eol=lf
+*.sh  text eol=lf
+*.js  text eol=lf
+*.css text eol=lf
+*.json text eol=lf
+*.lua text eol=lf
+*.webp binary
+*.svg text eol=lf
