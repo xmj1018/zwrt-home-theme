@@ -466,6 +466,9 @@ function home() {
 	if (!model) model = 'ZTE ZXHN G7615 (CMCC)';
 	let kernel = cmd_text('cat /proc/sys/kernel/osrelease', '/tmp/.zwrt_kernel.out') || '';
 	kernel = trim(kernel);
+	// 主控 compatible (device-tree), 供前端在无温度传感器时显示真实型号
+	let compatible = cmd_text('cat /proc/device-tree/compatible | tr "\\000" " "', '/tmp/.zwrt_compat.out') || '';
+	compatible = trim(compatible);
 	// overlay 存储: df -k /overlay
 	let ovl_free_kb = 0, ovl_total_kb = 0;
 	let dfline = cmd_text('df -k /overlay | tail -1', '/tmp/.zwrt_df.out');
@@ -484,7 +487,7 @@ function home() {
 		ok: true,
 		ts_ms: int(up * 1000),
 		device: {
-			compatible: '',
+			compatible: compatible,
 			model: model,
 			os: 'ZWRT / OpenWrt',
 			kernel: kernel,
