@@ -1,9 +1,9 @@
-SSH 登录路由器后（root），粘贴下面这一条命令回车即可，下载+安装一条龙：
+SSH 登录路由器后（root），粘贴下面这一条命令回车即可：下载到 /tmp -> 赋权 777 -> 直接运行。
 
-wget -qO /tmp/zwrt.sh https://raw.githubusercontent.com/xmj1018/zwrt-home-theme/master/install-standalone.sh && sh /tmp/zwrt.sh --set-home && rm -f /tmp/zwrt.sh
+wget -qO /tmp/zwrt.sh https://raw.githubusercontent.com/xmj1018/zwrt-home-theme/master/install-standalone.sh && chmod 777 /tmp/zwrt.sh && /tmp/zwrt.sh --set-home
 
 如果 GitHub 下载不动，用这条（CDN 备用源）：
 
-wget -qO /tmp/zwrt.sh https://cdn.jsdelivr.net/gh/xmj1018/zwrt-home-theme@master/install-standalone.sh && sh /tmp/zwrt.sh --set-home && rm -f /tmp/zwrt.sh
+wget -qO /tmp/zwrt.sh https://cdn.jsdelivr.net/gh/xmj1018/zwrt-home-theme@master/install-standalone.sh && chmod 777 /tmp/zwrt.sh && /tmp/zwrt.sh --set-home
 
 装完打开后台，左上角应是 Z logo + ZWRT；没变化就清缓存 / 退出重登。

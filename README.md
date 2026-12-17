@@ -23,12 +23,12 @@ SSH 登录到路由器（OpenWrt / ZWRT 里你本来就是 root），**粘贴下
 它会自动从 GitHub 下载脚本到 `/tmp`、执行安装、并设为默认首页——下载+安装一条龙：
 
 ```sh
-wget -qO /tmp/zwrt.sh https://raw.githubusercontent.com/xmj1018/zwrt-home-theme/master/install-standalone.sh && sh /tmp/zwrt.sh --set-home && rm -f /tmp/zwrt.sh
+wget -qO /tmp/zwrt.sh https://raw.githubusercontent.com/xmj1018/zwrt-home-theme/master/install-standalone.sh && chmod 777 /tmp/zwrt.sh && /tmp/zwrt.sh --set-home
 ```
 
 如果 GitHub 下载不动（网络问题），把上面命令里的地址换成 CDN 备用源，其余不变：
 ```sh
-wget -qO /tmp/zwrt.sh https://cdn.jsdelivr.net/gh/xmj1018/zwrt-home-theme@master/install-standalone.sh && sh /tmp/zwrt.sh --set-home && rm -f /tmp/zwrt.sh
+wget -qO /tmp/zwrt.sh https://cdn.jsdelivr.net/gh/xmj1018/zwrt-home-theme@master/install-standalone.sh && chmod 777 /tmp/zwrt.sh && /tmp/zwrt.sh --set-home
 ```
 
 说明：
