@@ -38,6 +38,43 @@ function read_num(path, def) {
 	return m ? +m[1] : def;
 }
 
+// 读整数(可带负号), 用于温度毫度值; 无效返回 def
+function read_int(path, def) {
+	let s = read_text(path);
+	if (s == null || s == '') return def;
+	let m = match(s, /^(-?[0-9]+)/);
+	return m ? +m[1] : def;
+}
+
+// 找 SoC 主控温度: 遍历所有 thermal_zone, 优先 type 含 soc/cpu/die 的,
+// 否则取第一个有效 zone。单位毫摄氏度 -> 摄氏度。找不到返回 null。
+function soc_temp() {
+	let zones = lsdir('/sys/class/thermal') || [];
+	sort(zones);
+	let fallback = null;
+	for (let entry in zones) {
+		if (!match(entry, /^thermal_zone[0-9]+$/)) continue;
+		let base = '/sys/class/thermal/' + entry;
+		let raw = read_int(base + '/temp', null);
+		if (raw == null || raw <= -273000) continue;
+		let ztype = lc(read_text(base + '/type') || '');
+		let c = raw / 1000.0;
+		if (match(ztype, /soc|cpu|die|package/)) return c;
+		if (fallback == null) fallback = c;
+	}
+	// 部分平台把 SoC 温度放 hwmon (name 含 soc/cpu)
+	let hwmons = lsdir('/sys/class/hwmon') || [];
+	sort(hwmons);
+	for (let h in hwmons) {
+		let hbase = '/sys/class/hwmon/' + h;
+		let hname = lc(read_text(hbase + '/name') || '');
+		if (!match(hname, /soc|cpu|die|package/)) continue;
+		let raw = read_int(hbase + '/temp1_input', null);
+		if (raw != null && raw > -273000) return raw / 1000.0;
+	}
+	return fallback;
+}
+
 function uptime_sec() {
 	let d = read_text('/proc/uptime');
 	if (!d) return 0;
@@ -136,10 +173,11 @@ function thermal() {
 		let bosa = cmd_text('grep bosa_temp_raw /sys/kernel/debug/zx279132-xpon/status 2>/dev/null', '/tmp/.zwrt_bosa.out');
 		let bm = bosa ? match(bosa, /bosa_temp_raw:\s*([0-9]+)/) : null;
 		if (bm) r.optical_c = +bm[1] / 256;
-		// 该平台没有独立 SoC 温度传感器, 不再拿光模块温度冒充主控温度
-		let zone = read_num('/sys/class/thermal/thermal_zone0/temp', 0);
-		if (zone > 0) r.soc_c = zone / 1000;
 	}
+	// SoC 主控温度: 遍历所有 thermal_zone / hwmon, 按 type 挑选真实传感器
+	// 与 PON 状态无关, 放在 if(out) 外, 避免 ponctl 偶发空输出时漏读
+	let sc = soc_temp();
+	if (sc != null) r.soc_c = sc;
 	// WiFi 温度: mt7915 通过 hwmon 暴露, 单位毫摄氏度
 	let w5 = cmd_text('cat /sys/class/ieee80211/phy1/hwmon*/temp1_input 2>/dev/null', '/tmp/.zwrt_tw5.out');
 	if (w5) { let m5 = match(w5, /^([0-9]+)/); if (m5) r.wifi5_c = +m5[1] / 1000; }
