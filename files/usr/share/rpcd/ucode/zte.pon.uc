@@ -40,8 +40,8 @@ function read_num(path, def) {
 function uptime_sec() {
 	let d = read_text('/proc/uptime');
 	if (!d) return 0;
-	let p = split(d, /\s+/);
-	return p.length ? +p[0] : 0;
+	let m = match(d, /^([0-9]+)/);
+	return m ? +m[1] : 0;
 }
 
 function meminfo() {
@@ -129,8 +129,8 @@ function thermal() {
 }
 
 function poninfo() {
-	let r = { present: 0, mode: '', state: '', state_num: 0, olt_vendor: '', vendor: '',
-		onu_id: '', eqd: 0, service_ready: 0, rx_dbm: null, tx_dbm: null, bias_ma: null };
+	let r = { present: false, mode: '', state: '', state_num: 0, olt_vendor: '', vendor: '',
+		onu_id: '', eqd: 0, service_ready: false, rx_dbm: null, tx_dbm: null, bias_ma: null };
 	let out = cmd_text('ponctl status', '/tmp/.zwrt_pon.out');
 	if (out && length(out) > 0) {
 		let md = match(out, /active_mode\s*[:=]\s*(\S+)/);
@@ -139,8 +139,8 @@ function poninfo() {
 		if (st) {
 			r.state = st[1];
 			r.state_num = +replace(st[1], /O/, '');
-			if (r.state_num >= 5) r.service_ready = 1;
-			r.present = 1;
+			if (r.state_num >= 5) r.service_ready = true;
+			r.present = true;
 		}
 		let rx = match(out, /rx_power_dbm\s*[:=]\s*(-?[0-9]+\.?[0-9]*)/);
 		if (rx) r.rx_dbm = +rx[1];
@@ -150,10 +150,10 @@ function poninfo() {
 		if (bias) r.bias_ma = +bias[1];
 		let oid = match(out, /onu_id\s*[:=]\s*([0-9]+)/);
 		if (oid) r.onu_id = oid[1];
-		if (match(out, /service_ready\s*[:=]\s*1/)) r.service_ready = 1;
+		if (match(out, /service_ready\s*[:=]\s*1/)) r.service_ready = true;
 	}
 	if (readfile('/sys/class/net/pon0/carrier') != null || readfile('/sys/class/net/pon/carrier') != null)
-		r.present = 1;
+		r.present = true;
 	return r;
 }
 
@@ -231,7 +231,25 @@ function npuinfo() {
 		conntrack_total: null, zx279201_ready: false, hw_flows: true, mcast_offload: true };
 	let ct = cmd_text('cat /proc/sys/net/netfilter/nf_conntrack_count', '/tmp/.zwrt_ct.out');
 	if (ct && trim(ct) != '') r.conntrack_total = +trim(ct);
-	if (readfile('/sys/kernel/debug/zx279132-np/offload') != null) r.zx279201_ready = true;
+	// 从 NPU offload debug 读硬件流表状态
+	let off = cmd_text('cat /sys/kernel/debug/zx279132-np/offload', '/tmp/.zwrt_offload.out');
+	if (off) {
+		if (match(off, /hw_ready:\s*1/)) r.zx279201_ready = true;
+		if (match(off, /enabled:\s*1/)) { r.offload_enabled = true; r.hw_offload_enabled = true; }
+		let fa = match(off, /flows_active:\s*([0-9]+)/);
+		if (fa) {
+			r.hw_flows_active = +fa[1];
+			if (r.conntrack_total && r.conntrack_total > 0) {
+				let pct = r.hw_flows_active * 100 / r.conntrack_total;
+				if (pct > 100) pct = 100;
+				r.hw_flow_pct = pct;
+			} else {
+				r.hw_flow_pct = r.hw_flows_active > 0 ? 100 : 0;
+			}
+		}
+		let fl = match(off, /failed:\s*([0-9]+)/);
+		if (fl) r.hw_flows_failed = +fl[1];
+	}
 	return r;
 }
 
@@ -291,7 +309,11 @@ function appinfo() {
 
 function home() {
 	let up = uptime_sec();
-	let model = read_first_line('/proc/device-tree/model') || '';
+	let model = cmd_text('cat /proc/device-tree/model', '/tmp/.zwrt_model.out') || 'ZTE ZXHN G7615 (CMCC)';
+	model = trim(replace(model, /\x00/g, ''));
+	if (!model) model = 'ZTE ZXHN G7615 (CMCC)';
+	let kernel = cmd_text('cat /proc/sys/kernel/osrelease', '/tmp/.zwrt_kernel.out') || '';
+	kernel = trim(kernel);
 	let wifi_data = wifiinfo();
 	// 用基本类型重建, 避免 ucode 对象引用在大对象序列化时丢失
 	let wifi_out = {
@@ -303,10 +325,10 @@ function home() {
 		ok: true,
 		ts_ms: int(up * 1000),
 		device: {
-			compatible: read_first_line('/proc/device-tree/compatible') || '',
+			compatible: '',
 			model: model,
 			os: 'ZWRT / OpenWrt',
-			kernel: read_first_line('/proc/sys/kernel/osrelease') || '',
+			kernel: kernel,
 			uptime_sec: up,
 		},
 		cpu: cpuinfo(),
