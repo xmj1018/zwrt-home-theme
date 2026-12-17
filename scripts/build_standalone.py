@@ -70,17 +70,19 @@ elif [ -d /usr/share/luci ]; then DEST=/usr/share/luci-static
 else DEST=/www/luci-static; fi
 log "LuCI 静态目录: $DEST"
 
-log "安装首页 view / CSS / 图标 / 菜单 / ACL / RPC ..."
+log "安装主题资源 ..."
 mkdir -p \
-  "$DEST/resources/view/zte-home" \
+  "$DEST/resources/view/zte-home" "$DEST/resources/view/maofan" \
+  "$DEST/resources/maofan" \
   "$DEST/resources/preload" \
   "$DEST/resources/zte-app-icons" \
   "$DEST/zte-home" \
   "$DEST/zwrt" \
   /usr/share/luci/menu.d \
   /usr/share/rpcd/acl.d \
-  /usr/libexec/rpcd \
-  /usr/share/ucode/luci/template/themes/zwrt
+  /usr/libexec/rpcd /usr/share/maofan /usr/share/ucode/luci/template/themes/zwrt
+
+rm -f /usr/share/luci/menu.d/zzz-luci-app-zwrt-dashboard.json 2>/dev/null || true
 
 log "安装 ucode 模板(侧栏品牌/页脚/登录页) ..."
 TPL=/usr/share/ucode/luci/template/themes/zwrt
@@ -99,14 +101,32 @@ cp -f "$TMPD/www/luci-static/zwrt/cascade.css"                   "$DEST/zwrt/cas
 [ -f "$TMPD/www/luci-static/resources/menu-zwrt.js" ] && cp -f "$TMPD/www/luci-static/resources/menu-zwrt.js" "$DEST/resources/menu-zwrt.js"
 
 cp -f "$TMPD/usr/share/luci/menu.d/luci-app-zte-home.json" /usr/share/luci/menu.d/luci-app-zte-home.json
-cp -f "$TMPD/usr/share/luci/menu.d/zzz-luci-app-zwrt-dashboard.json" /usr/share/luci/menu.d/zzz-luci-app-zwrt-dashboard.json
+cp -f "$TMPD/usr/share/luci/menu.d/zzz-luci-app-maofan.json" /usr/share/luci/menu.d/zzz-luci-app-maofan.json
 cp -f "$TMPD/usr/share/rpcd/acl.d/luci-app-zte-home.json"  /usr/share/rpcd/acl.d/luci-app-zte-home.json
 cp -f "$TMPD/usr/share/rpcd/acl.d/zte.pon.json"            /usr/share/rpcd/acl.d/zte.pon.json
+cp -f "$TMPD/usr/share/rpcd/acl.d/luci-app-maofan.json"    /usr/share/rpcd/acl.d/luci-app-maofan.json
 cp -f "$TMPD/usr/libexec/rpcd/zte.pon"                     /usr/libexec/rpcd/zte.pon
 chmod 0755 /usr/libexec/rpcd/zte.pon
 
+log "安装 maofan 主页(后端+前端+采集) ..."
+cp -f "$TMPD/www/luci-static/resources/maofan/core.js"        "$DEST/resources/maofan/core.js"
+cp -f "$TMPD/www/luci-static/resources/maofan/dashboard.css"  "$DEST/resources/maofan/dashboard.css"
+cp -f "$TMPD/www/luci-static/resources/maofan/dashboard.js"   "$DEST/resources/maofan/dashboard.js"
+cp -f "$TMPD/www/luci-static/resources/maofan/overlays.js"    "$DEST/resources/maofan/overlays.js"
+cp -f "$TMPD/www/luci-static/resources/view/maofan/overview.js" "$DEST/resources/view/maofan/overview.js"
+[ -f "$TMPD/usr/libexec/rpcd/maofan" ] && { cp -f "$TMPD/usr/libexec/rpcd/maofan" /usr/libexec/rpcd/maofan; chmod 0755 /usr/libexec/rpcd/maofan; }
+for uc in collector config_backup connections-graph connections conntrack-accounting device_save iputil settings_save snapshot static_ip stun upgrade wallpapers wan wifi; do
+  [ -f "$TMPD/usr/share/maofan/$uc.uc" ] && cp -f "$TMPD/usr/share/maofan/$uc.uc" "/usr/share/maofan/$uc.uc"
+done
+chmod 0644 /usr/share/maofan/*.uc 2>/dev/null || true
+[ -f /etc/config/maofan ] || cp -f "$TMPD/etc/config/maofan" /etc/config/maofan
+cp -f "$TMPD/etc/init.d/maofan-collector" /etc/init.d/maofan-collector
+chmod 0755 /etc/init.d/maofan-collector
+
 log "重启 rpcd ..."
 /etc/init.d/rpcd restart >/dev/null 2>&1 || true
+/etc/init.d/maofan-collector enable >/dev/null 2>&1 || true
+/etc/init.d/maofan-collector restart >/dev/null 2>&1 || /etc/init.d/maofan-collector start >/dev/null 2>&1 || true
 
 SET_HOME=0; SET_THEME=0
 for a in "$@"; do
@@ -116,8 +136,8 @@ for a in "$@"; do
   esac
 done
 if [ "$SET_HOME" = 1 ]; then
-  log "设为默认首页 ..."
-  uci -q set luci.main.homepage='admin/zwrt-home' 2>/dev/null || true
+  log "设 maofan 主页为默认首页 ..."
+  uci -q set luci.main.homepage='admin/dashboard' 2>/dev/null || true
   uci -q commit luci 2>/dev/null || true
 fi
 if [ "$SET_THEME" = 1 ]; then

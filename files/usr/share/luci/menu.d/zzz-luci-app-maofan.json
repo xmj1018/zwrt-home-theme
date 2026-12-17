@@ -4,10 +4,10 @@
 		"order": 1,
 		"action": {
 			"type": "view",
-			"path": "zte-home/index"
+			"path": "maofan/overview"
 		},
 		"depends": {
-			"acl": [ "luci-app-zte-home" ]
+			"acl": [ "luci-app-maofan" ]
 		}
 	}
 }
