@@ -40,6 +40,12 @@ scp -r install.sh uninstall.sh files root@192.168.1.1:/tmp/zwrt-home/
 ssh root@192.168.1.1 'sh /tmp/zwrt-home/install.sh --set-home'
 ```
 
+## 编译固件时集成（不想刷机后再装）
+
+如果你想把主题直接做进固件（CI 云编译 / 本地 `make`），见
+**[BUILD-INTEGRATION.md](BUILD-INTEGRATION.md)**：源码根目录 `files/` overlay（推荐）、
+做成 ipk/apk 包、以及 CI 里的注入步骤，都写好了。
+
 ## 卸载
 
 ```sh
