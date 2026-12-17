@@ -19,7 +19,8 @@ awk '/^__B64_BEGIN__$/{f=1;next}/^__B64_END__$/{f=0}f' "$0" \
   | tr -d ' \t\r\n' > "$TMPD/files.b64"
 [ -s "$TMPD/files.b64" ] || die "内嵌数据提取失败"
 
-# 三级 base64 解码兜底：不同固件 base64 命令能力不同
+# 多级 base64 解码兜底：不同固件能力不同
+# 1) base64 命令  2) openssl  3) 纯 awk（busybox 一定自带，最后的保底）
 decoded=0
 if command -v base64 >/dev/null 2>&1 && base64 -d "$TMPD/files.b64" > "$TMPD/files.tgz" 2>/dev/null && [ -s "$TMPD/files.tgz" ]; then
   decoded=1
@@ -27,8 +28,10 @@ elif command -v openssl >/dev/null 2>&1 && openssl base64 -d -A -in "$TMPD/files
   decoded=1
 elif command -v openssl >/dev/null 2>&1 && cat "$TMPD/files.b64" | openssl base64 -d -A > "$TMPD/files.tgz" 2>/dev/null && [ -s "$TMPD/files.tgz" ]; then
   decoded=1
+elif LC_ALL=C awk 'BEGIN{b64="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";for(i=1;i<=64;i++)m[substr(b64,i,1)]=i-1}{gsub(/[^A-Za-z0-9+\/=]/,"");acc=0;nb=0;for(i=1;i<=length($0);i++){c=substr($0,i,1);if(c=="=")break;if(!(c in m))continue;acc=acc*64+m[c];nb+=6;if(nb>=8){nb-=8;printf "%c",int(acc/(2^nb));acc=acc%(2^nb)}}}' "$TMPD/files.b64" > "$TMPD/files.tgz" 2>/dev/null && [ -s "$TMPD/files.tgz" ]; then
+  decoded=1
 fi
-[ "$decoded" = 1 ] || die "base64 解码失败（需要 base64 或 openssl）"
+[ "$decoded" = 1 ] || die "base64 解码失败（base64 / openssl / awk 均不可用）"
 tar -xzf "$TMPD/files.tgz" -C "$TMPD" || die "解包失败"
 [ -d "$TMPD/www/luci-static" ] || die "解包内容异常"
 
@@ -102,7 +105,7 @@ exit 0
 # 内嵌文件数据（不要手动修改以下部分）
 : <<'__DATA_EOF__'
 __B64_BEGIN__
-H4sIAC3lI2sC/+y9aXcb15EwPF+jX9GiJ2zAbIBo7AQN60iyLPlE25iyPBOGw9MAGmSbABrubnAx
+H4sIALLuI2sC/+y9aXcb15EwPF+jX9GiJ2zAbIBo7AQN60iyLPlE25iyPBOGw9MAGmSbABrubnAx
 yec4i7zFWxbbWZxxnMRLkvGSyWJHsuJznvefzAgk9Sl/4a2qu/TtRgOkZMeTmceUAHTfpW7dulV1
 69bdOk5j1uqvzfat5pq1Yvuzbdvz3Myq27UzXr/ZynYcP/iHz/aXg79yuUy/8Bf/zZmFknymcLNc
 Kpb+Qcv9wxfwN/ADy4PiPdedWM/D4v+H/s3aQXN20HQyLbttDTqBPzs3lwl54NjswPdmO07D3rSb
