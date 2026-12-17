@@ -27,14 +27,15 @@ function read_first_line(path) {
 	let d = read_text(path);
 	if (d == null) return null;
 	let p = split(d, /\n/);
-	return p.length ? trim(p[0]) : null;
+	return length(p) > 0 ? trim(p[0]) : null;
 }
 
 function read_num(path, def) {
 	let s = read_first_line(path);
 	if (s == null || s == '') return def;
-	let n = +s;
-	return isNaN(n) ? def : n;
+	// 该 ucode 版本无 isNaN(), 用正则确认开头是数字再转换
+	let m = match(s, /^([0-9]+)/);
+	return m ? +m[1] : def;
 }
 
 function uptime_sec() {
@@ -70,11 +71,11 @@ function read_cpu_pct() {
 	let stat = read_text('/proc/stat');
 	if (!stat) return 0;
 	let stat_lines = split(stat, /\n/);
-	let line = stat_lines.length ? stat_lines[0] : '';
+	let line = length(stat_lines) > 0 ? stat_lines[0] : '';
 	let f = split(line, /\s+/);
-	if (f.length < 5) return 0;
+	if (length(f) < 5) return 0;
 	let total = 0;
-	for (let i = 1; i < f.length && i <= 8; i++) total += +f[i] || 0;
+	for (let i = 1; i < length(f) && i <= 8; i++) total += +f[i] || 0;
 	let idle = (+f[4] || 0) + (+f[5] || 0);
 	let prev = read_text('/tmp/.zwrt_cpu_stat');
 	let now = total + ',' + idle;
@@ -186,7 +187,7 @@ function wifiinfo() {
 }
 
 function waninfo() {
-	let r = { ifname: '', up: 0, rx_bytes: 0, tx_bytes: 0 };
+	let r = { ifname: '', up: 0, rx_bytes: 0, tx_bytes: 0, rx_bps: 0, tx_bps: 0 };
 	for (let name in ['pppoe-wan', 'pon0.926', 'wan', 'eth0']) {
 		let base = '/sys/class/net/' + name + '/';
 		if (readfile(base + 'carrier') != null) {
@@ -194,6 +195,24 @@ function waninfo() {
 			r.up = read_num(base + 'carrier', 0) == 1 ? 1 : 0;
 			r.rx_bytes = read_num(base + 'statistics/rx_bytes', 0);
 			r.tx_bytes = read_num(base + 'statistics/tx_bytes', 0);
+			// 实时速率: 与上次采样字节差 / 时间差 (bps)
+			let now = uptime_sec();
+			let prev = read_text('/tmp/.zwrt_wan_rate');
+			if (prev) {
+				let p = split(prev, /,/);
+				if (length(p) >= 3) {
+					let dt = now - (+p[2] || 0);
+					if (dt > 0) {
+						let drx = r.rx_bytes - (+p[0] || 0);
+						let dtx = r.tx_bytes - (+p[1] || 0);
+						if (drx < 0) drx = 0;
+						if (dtx < 0) dtx = 0;
+						r.rx_bps = int(drx * 8 / dt);
+						r.tx_bps = int(dtx * 8 / dt);
+					}
+				}
+			}
+			system('echo ' + r.rx_bytes + ',' + r.tx_bytes + ',' + now + ' > /tmp/.zwrt_wan_rate');
 			break;
 		}
 	}
@@ -263,7 +282,7 @@ function clientsinfo() {
 			let m = match(line, /^([0-9a-fA-F:]+)\s+\S+\s+0x1\s/);
 			if (m) {
 				let parts = split(line, /\s+/);
-				macs[lc(m[1])] = { ip: parts.length ? parts[0] : '', kind: 'wired' };
+				macs[lc(m[1])] = { ip: length(parts) > 0 ? parts[0] : '', kind: 'wired' };
 			}
 		}
 	}
@@ -314,6 +333,13 @@ function home() {
 	if (!model) model = 'ZTE ZXHN G7615 (CMCC)';
 	let kernel = cmd_text('cat /proc/sys/kernel/osrelease', '/tmp/.zwrt_kernel.out') || '';
 	kernel = trim(kernel);
+	// overlay 存储: df -k /overlay
+	let ovl_free_kb = 0, ovl_total_kb = 0;
+	let dfline = cmd_text('df -k /overlay | tail -1', '/tmp/.zwrt_df.out');
+	if (dfline) {
+		let df = split(trim(dfline), /\s+/);
+		if (length(df) >= 4) { ovl_total_kb = +df[1] || 0; ovl_free_kb = +df[3] || 0; }
+	}
 	let wifi_data = wifiinfo();
 	// 用基本类型重建, 避免 ucode 对象引用在大对象序列化时丢失
 	let wifi_out = {
@@ -330,6 +356,8 @@ function home() {
 			os: 'ZWRT / OpenWrt',
 			kernel: kernel,
 			uptime_sec: up,
+			overlay_free_kb: ovl_free_kb,
+			overlay_total_kb: ovl_total_kb,
 		},
 		cpu: cpuinfo(),
 		memory: meminfo(),
