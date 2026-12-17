@@ -35,6 +35,7 @@ REL="usr/share/ucode/luci/template/themes/zwrt/header.ut
 usr/share/ucode/luci/template/themes/zwrt/footer.ut
 usr/share/ucode/luci/template/themes/zwrt/sysauth.ut
 usr/share/luci/menu.d/luci-app-zte-home.json
+usr/share/luci/menu.d/zzz-luci-app-zwrt-dashboard.json
 usr/share/rpcd/acl.d/luci-app-zte-home.json
 usr/share/rpcd/acl.d/zte.pon.json
 www/luci-static/resources/view/zte-home/index.js
@@ -80,6 +81,7 @@ cp -f "$TMPD/www/luci-static/zwrt/cascade.css"                   "$DEST/zwrt/cas
 cp -f "$TMPD/www/luci-static/zwrt/logo.svg"                      "$DEST/zwrt/logo.svg"
 cp -f "$TMPD/www/luci-static/resources/menu-zwrt.js"             "$DEST/resources/menu-zwrt.js"
 cp -f "$TMPD/usr/share/luci/menu.d/luci-app-zte-home.json"       /usr/share/luci/menu.d/luci-app-zte-home.json
+cp -f "$TMPD/usr/share/luci/menu.d/zzz-luci-app-zwrt-dashboard.json" /usr/share/luci/menu.d/zzz-luci-app-zwrt-dashboard.json
 cp -f "$TMPD/usr/share/rpcd/acl.d/luci-app-zte-home.json"        /usr/share/rpcd/acl.d/luci-app-zte-home.json
 cp -f "$TMPD/usr/share/rpcd/acl.d/zte.pon.json"                  /usr/share/rpcd/acl.d/zte.pon.json
 

@@ -79,7 +79,15 @@ mkdir -p \
   "$DEST/zwrt" \
   /usr/share/luci/menu.d \
   /usr/share/rpcd/acl.d \
-  /usr/libexec/rpcd
+  /usr/libexec/rpcd \
+  /usr/share/ucode/luci/template/themes/zwrt
+
+log "安装 ucode 模板(侧栏品牌/页脚/登录页) ..."
+TPL=/usr/share/ucode/luci/template/themes/zwrt
+for t in header footer sysauth; do
+  [ -f "$TMPD/usr/share/ucode/luci/template/themes/zwrt/$t.ut" ] && cp -f "$TMPD/usr/share/ucode/luci/template/themes/zwrt/$t.ut" "$TPL/$t.ut"
+done
+chmod 0644 "$TPL"/*.ut 2>/dev/null || true
 
 cp -f "$TMPD/www/luci-static/resources/view/zte-home/index.js"   "$DEST/resources/view/zte-home/index.js"
 cp -f "$TMPD/www/luci-static/resources/preload/zte_ota_notify.js" "$DEST/resources/preload/zte_ota_notify.js"
@@ -91,6 +99,7 @@ cp -f "$TMPD/www/luci-static/zwrt/cascade.css"                   "$DEST/zwrt/cas
 [ -f "$TMPD/www/luci-static/resources/menu-zwrt.js" ] && cp -f "$TMPD/www/luci-static/resources/menu-zwrt.js" "$DEST/resources/menu-zwrt.js"
 
 cp -f "$TMPD/usr/share/luci/menu.d/luci-app-zte-home.json" /usr/share/luci/menu.d/luci-app-zte-home.json
+cp -f "$TMPD/usr/share/luci/menu.d/zzz-luci-app-zwrt-dashboard.json" /usr/share/luci/menu.d/zzz-luci-app-zwrt-dashboard.json
 cp -f "$TMPD/usr/share/rpcd/acl.d/luci-app-zte-home.json"  /usr/share/rpcd/acl.d/luci-app-zte-home.json
 cp -f "$TMPD/usr/share/rpcd/acl.d/zte.pon.json"            /usr/share/rpcd/acl.d/zte.pon.json
 cp -f "$TMPD/usr/libexec/rpcd/zte.pon"                     /usr/libexec/rpcd/zte.pon
@@ -112,11 +121,14 @@ if [ "$SET_HOME" = 1 ]; then
   uci -q commit luci 2>/dev/null || true
 fi
 if [ "$SET_THEME" = 1 ]; then
-  log "切换默认主题为 zwrt ..."
+  log "切换默认主题为 zwrt 并注册 ..."
+  uci -q get luci.themes.ZWRT >/dev/null 2>&1 || uci -q set luci.themes.ZWRT='/luci-static/zwrt' 2>/dev/null || true
   uci -q set luci.main.theme='zwrt'
   uci -q set luci.main.mediaurlbase='/luci-static/zwrt'
   uci -q commit luci
 fi
+log "重启 uhttpd ..."
+/etc/init.d/uhttpd restart >/dev/null 2>&1 || true
 
 log "============================================"
 log "安装完成！ZWRT 首页主题"

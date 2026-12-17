@@ -24,12 +24,15 @@ SSH 登录到路由器（OpenWrt / ZWRT 里你本来就是 root），**粘贴下
 **不依赖 base64 / openssl / tar 解码**，老固件也能装：
 
 ```sh
-wget -qO /tmp/z.sh https://raw.githubusercontent.com/xmj1018/zwrt-home-theme/master/install-online.sh && chmod 777 /tmp/z.sh && /tmp/z.sh --set-home
+wget -qO /tmp/z.sh https://raw.githubusercontent.com/xmj1018/zwrt-home-theme/master/install-online.sh && chmod 777 /tmp/z.sh && /tmp/z.sh --set-home --theme
 ```
+
+> **一定要带 `--theme`**：它把默认主题切成 zwrt 并注册主题。侧栏左上角 **Z logo + ZWRT**
+> 由主题的 ucode 模板（header.ut）渲染，不切主题就看不到完整外观。
 
 GitHub 下载不动时，把脚本地址换成 CDN，并在末尾加 `--cdn`：
 ```sh
-wget -qO /tmp/z.sh https://cdn.jsdelivr.net/gh/xmj1018/zwrt-home-theme@master/install-online.sh && chmod 777 /tmp/z.sh && /tmp/z.sh --set-home --cdn
+wget -qO /tmp/z.sh https://cdn.jsdelivr.net/gh/xmj1018/zwrt-home-theme@master/install-online.sh && chmod 777 /tmp/z.sh && /tmp/z.sh --set-home --theme --cdn
 ```
 
 **离线备用（单文件自包含，需能解码 base64；已内含 base64/openssl/awk 三级兜底）**：
@@ -39,9 +42,10 @@ wget -qO /tmp/z.sh https://raw.githubusercontent.com/xmj1018/zwrt-home-theme/mas
 
 说明：
 - 命令在**路由器里**执行（SSH 登录后粘贴），不需要在电脑上下载或用 scp 上传。
-- `--set-home` 设为默认首页，登录后台即见；`--theme` 切换 zwrt 主题壳（完整还原 AV5 外观），可加在后面。
-- 脚本会 **自动识别 apk / opkg**、自动定位 LuCI 目录、幂等覆盖（可重复执行），装完自动重启 rpcd。
-- 装完打开后台，左上角应是 **Z logo + ZWRT**；没变化就清浏览器缓存 / 退出重登。
+- `--set-home` 设为默认首页，登录后台即见；`--theme` 切换 zwrt 主题壳（完整还原 AV5 外观），**建议都加上**。
+- 脚本自动定位 LuCI 目录、幂等覆盖（可重复执行），装完自动重启 rpcd 和 uhttpd。
+- 完整移植 AV5 两层：静态资源 + ucode 模板（侧栏 header/页脚/登录页），左上角才是 **Z logo + ZWRT**。
+- 装完打开后台，左上角应是 **Z logo + ZWRT**；没变化就退出重登 / 清浏览器缓存（Ctrl+F5）。
 
 ## 从仓库clone安装（files/ 分文件版）
 
