@@ -1,22 +1,45 @@
-SSH 登录路由器后（root），粘贴命令回车即可。所有命令都是"下载脚本到 /tmp → chmod 777 → 执行"，不用在电脑上下载、不用 scp 上传。
+SSH 登录路由器后（root），按你的网络环境复制对应一条命令粘贴回车即可。
+装完打开后台：默认进 maofan 主页；侧栏另有"网络总览"。没变化就清缓存(Ctrl+F5) / 退出重登。
+一定要带 --theme：它把默认主题切成 zwrt，左上角 Z logo + ZWRT 靠它显示。
 
-==================== 一键安装 ====================
-登录即进 AV5 原版 maofan 主页，左上角 Z logo + ZWRT。
-注意：一定要带 --theme，它把默认主题切成 zwrt，左上角 Z logo + ZWRT 靠它显示。
+==================== 安装 · 情况 A：国内直连 / 没代理 / GitHub 下载不动（推荐加速通道）====================
+走 GitHub 的 codeload 整包通道，不经过被重置的 raw / jsdelivr：
+
+wget -q -T 60 -O /tmp/zwrt.tgz https://codeload.github.com/xmj1018/zwrt-home-theme/tar.gz/refs/heads/master && cd /tmp && rm -rf zwrt-home-theme-master && tar -xzf zwrt.tgz && cd zwrt-home-theme-master && chmod 777 install-offline.sh && ./install-offline.sh --set-home --theme
+
+上面 wget 拉不动就换 curl（设备有 curl 时）：
+curl -kLfsS -m 60 -o /tmp/zwrt.tgz https://codeload.github.com/xmj1018/zwrt-home-theme/tar.gz/refs/heads/master && cd /tmp && rm -rf zwrt-home-theme-master && tar -xzf zwrt.tgz && cd zwrt-home-theme-master && chmod 777 install-offline.sh && ./install-offline.sh --set-home --theme
+
+==================== 安装 · 情况 B：有代理 / 能访问 raw.githubusercontent.com ====================
+这条拉下来的脚本是多源自适应版：raw→github→jsdelivr→gh-proxy 逐个探测，全失败自动切 codeload 整包：
 
 wget -qO /tmp/z.sh https://raw.githubusercontent.com/xmj1018/zwrt-home-theme/master/install-online.sh && chmod 777 /tmp/z.sh && /tmp/z.sh --set-home --theme
 
-GitHub 下载不动时用 CDN（末尾多了 --cdn）：
+raw 不通但 jsdelivr 通时，脚本地址换成 CDN 并在末尾加 --cdn：
 wget -qO /tmp/z.sh https://cdn.jsdelivr.net/gh/xmj1018/zwrt-home-theme@master/install-online.sh && chmod 777 /tmp/z.sh && /tmp/z.sh --set-home --theme --cdn
 
-装完打开后台：默认进 maofan 主页；侧栏另有"网络总览"。没变化就清缓存(Ctrl+F5) / 退出重登。
+==================== 都装不上时：先诊断是哪种情况 ====================
+wget -qO /dev/null https://raw.githubusercontent.com/xmj1018/zwrt-home-theme/master/install-online.sh && echo RAW_OK || echo RAW_BLOCKED
+wget -qO /dev/null https://codeload.github.com/xmj1018/zwrt-home-theme/tar.gz/refs/heads/master && echo CODELOAD_OK || echo CODELOAD_BLOCKED
 
-==================== 一键卸载 ====================
-删除本主题/主页所有文件、停掉采集服务、恢复默认 bootstrap 主题。
+RAW_BLOCKED + CODELOAD_OK  → 用情况 A
+两个都 BLOCKED → 设备对 GitHub 全封，只能在电脑上下载仓库 Zip，把 zwrt-offline.tar.gz 用 scp 传到路由器 /tmp 再离线装（见 README）
+提示 SSL error / Connection reset / Broken pipe → 除了校时间装 ca-certificates，多半是运营商对 GitHub 间歇性重置（时通时断）；脚本已自动对每个源重试，多跑几次，不行就走完全离线
 
+==================== 完全离线（网络全封或时通时断，最稳）====================
+电脑下载仓库 Zip： https://github.com/xmj1018/zwrt-home-theme/archive/refs/heads/master.tar.gz
+scp 到路由器： scp master.tar.gz root@192.168.55.1:/tmp/zwrt.tgz
+路由器上（本地有 install-online.sh 时，直接 --from-tar 从本地包装，不联网）：
+chmod 777 /tmp/z.sh && /tmp/z.sh --set-home --theme --from-tar /tmp/zwrt.tgz
+
+或用仓库自带离线包（更小）：
+scp zwrt-offline.tar.gz root@192.168.55.1:/tmp/
+cd /tmp && rm -rf zwrt-offline-install && mkdir zwrt-offline-install && cd zwrt-offline-install && tar -xzf /tmp/zwrt-offline.tar.gz && chmod 777 install-offline.sh && ./install-offline.sh --set-home --theme
+
+==================== 卸载 · 有代理 / raw 可达 ====================
 wget -qO /tmp/u.sh https://raw.githubusercontent.com/xmj1018/zwrt-home-theme/master/uninstall-online.sh && chmod 777 /tmp/u.sh && /tmp/u.sh
 
-CDN 备用：
-wget -qO /tmp/u.sh https://cdn.jsdelivr.net/gh/xmj1018/zwrt-home-theme@master/uninstall-online.sh && chmod 777 /tmp/u.sh && /tmp/u.sh
+==================== 卸载 · 国内直连 / raw 被重置 ====================
+wget -q -T 60 -O /tmp/zwrt.tgz https://codeload.github.com/xmj1018/zwrt-home-theme/tar.gz/refs/heads/master && cd /tmp && rm -rf zwrt-home-theme-master && tar -xzf zwrt.tgz && cd zwrt-home-theme-master && chmod 777 uninstall-online.sh && ./uninstall-online.sh
 
 卸载后退出重登 / 清浏览器缓存(Ctrl+F5)即恢复原样。
